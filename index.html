@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Farmaci equivalenti: trova il più economico</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #667085;
+    --border: #e2e5ea; --accent: #0b6e4f; --accent-bg: #e3f4ec;
+    --warn-bg: #fff4e0; --warn: #8a5a00; --danger: #b42318;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171a; --card: #1e2227; --text: #e8eaed; --muted: #9aa3ae;
+      --border: #333a42; --accent: #4cc38a; --accent-bg: #173326;
+      --warn-bg: #3a2d10; --warn: #f0c36a; --danger: #ff8a80;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 720px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.35rem; margin: 8px 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 16px; font-size: .92rem; }
+  .search {
+    position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 8px 0 12px;
+  }
+  input[type=search] {
+    width: 100%; padding: 14px 16px; font-size: 1.05rem; border-radius: 12px;
+    border: 1px solid var(--border); background: var(--card); color: var(--text);
+  }
+  input[type=search]:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  .item {
+    display: flex; justify-content: space-between; gap: 12px; width: 100%;
+    text-align: left; padding: 12px 14px; margin-bottom: 8px; cursor: pointer;
+    background: var(--card); color: var(--text); border: 1px solid var(--border);
+    border-radius: 12px; font: inherit;
+  }
+  .item:hover, .item:focus-visible { border-color: var(--accent); outline: none; }
+  .item .name { font-weight: 600; }
+  .item .conf { color: var(--muted); font-size: .85rem; }
+  .item .price { white-space: nowrap; font-weight: 600; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 16px; margin-bottom: 12px;
+  }
+  .card h2 { margin: 0; font-size: 1.2rem; }
+  .card .conf { color: var(--muted); font-size: .9rem; margin-bottom: 8px; }
+  .saving {
+    background: var(--accent-bg); color: var(--accent); padding: 10px 12px;
+    border-radius: 10px; margin: 10px 0; font-weight: 500;
+  }
+  .row {
+    display: flex; justify-content: space-between; gap: 12px; padding: 10px 0;
+    border-top: 1px solid var(--border);
+  }
+  .row .n { font-weight: 600; }
+  .row .d { color: var(--muted); font-size: .85rem; }
+  .row .p { text-align: right; white-space: nowrap; font-weight: 600; }
+  .row .x { color: var(--danger); font-size: .82rem; font-weight: 500; }
+  .row.sel { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  button.back {
+    background: none; border: none; color: var(--accent); font: inherit;
+    padding: 8px 0; cursor: pointer;
+  }
+  .note { background: var(--warn-bg); color: var(--warn); padding: 10px 12px;
+    border-radius: 10px; font-size: .85rem; margin-top: 12px; }
+  .msg { color: var(--muted); padding: 12px 0; }
+  .err { color: var(--danger); }
+  footer { color: var(--muted); font-size: .8rem; margin: 24px 0; }
+  footer a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Farmaci equivalenti</h1>
+  <p class="sub">Scrivi il nome di un farmaco o il principio attivo e scopri se esiste un equivalente che costa meno.</p>
+
+  <div class="search">
+    <input id="q" type="search" placeholder="Es. Tachipirina, paracetamolo…" autocomplete="off" autofocus disabled>
+  </div>
+
+  <div id="status" class="msg">Caricamento dell’elenco AIFA…</div>
+  <div id="view"></div>
+
+  <div class="note">
+    Informazione a scopo indicativo. La sostituzione con un equivalente va concordata con
+    medico o farmacista (il medico può indicare «non sostituibile»). Il prezzo in farmacia può differire.
+  </div>
+  <footer id="foot"></footer>
+</main>
+
+<script>
+const CSV_URL = "https://www.aifa.gov.it/documents/20142/825643/Lista_farmaci_equivalenti.csv";
+const PAGE_URL = "https://www.aifa.gov.it/liste-di-trasparenza";
+const MAX_RESULTS = 50;
+
+let DB = { rows: [], byGroup: new Map(), vocab: [], priceLabel: "" };
+
+// ---------------------------------------------------------------- utilità
+const norm = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .toLowerCase().replace(/\s+/g, " ").trim();
+const esc = s => (s || "").replace(/[&<>"']/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const eur = n => n == null ? "n.d." : n.toFixed(2).replace(".", ",") + " €";
+
+function price(s) {
+  s = (s || "").replace(/[^\d,.\-]/g, "");
+  if (!s) return null;
+  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  const n = parseFloat(s);
+  return isNaN(n) ? null : n;
+}
+
+// Parser CSV tollerante (virgolette a metà campo, a capo dentro le virgolette)
+function parseCSV(text, delim) {
+  const rows = []; let row = [], f = "", inQ = false, atStart = true;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQ) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else inQ = false; }
+      else f += c;
+    } else if (c === '"' && atStart) { inQ = true; atStart = false; }
+    else if (c === delim) { row.push(f); f = ""; atStart = true; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(f); rows.push(row); row = []; f = ""; atStart = true;
+    } else { f += c; atStart = false; }
+  }
+  if (f !== "" || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+
+function buildDB(text) {
+  text = text.replace(/^\uFEFF/, "");
+  const first = text.split("\n", 1)[0];
+  const delim = [";", "\t", ","].sort((a, b) => first.split(b).length - first.split(a).length)[0];
+  const all = parseCSV(text, delim);
+
+  let h = all.slice(0, 30).findIndex(r => r.some(c => norm(c) === "principio attivo"));
+  if (h < 0) throw new Error("Intestazione non trovata nel file");
+  const header = all[h].map(norm);
+  const col = (...ps) => { for (const p of ps) { const i = header.findIndex(x => x.startsWith(p)); if (i >= 0) return i; } return -1; };
+  const ix = {
+    principio: col("principio attivo"), confRif: col("confezione di riferimento"),
+    aic: col("aic"), farmaco: col("farmaco"), confezione: header.indexOf("confezione"),
+    ditta: col("ditta"), ssn: col("prezzo riferimento"), pub: col("prezzo pubblico"),
+    diff: col("differenza"), nota: col("nota"), gruppo: col("codice gruppo"),
+  };
+  for (const k of ["principio", "aic", "farmaco", "pub", "gruppo"])
+    if (ix[k] < 0) throw new Error("Colonna mancante: " + k + " (intestazione: " + header.join(" | ") + ")");
+
+  const g = (r, k) => ix[k] >= 0 && ix[k] < r.length ? r[ix[k]].trim() : "";
+  const rows = [];
+  for (const r of all.slice(h + 1)) {
+    if (!g(r, "farmaco")) continue;
+    rows.push({
+      aic: g(r, "aic").replace(/\.0$/, ""), principio: g(r, "principio"), confRif: g(r, "confRif"),
+      farmaco: g(r, "farmaco"), confezione: g(r, "confezione"), ditta: g(r, "ditta"),
+      ssn: price(g(r, "ssn")), pub: price(g(r, "pub")), diff: price(g(r, "diff")),
+      nota: g(r, "nota"), gruppo: g(r, "gruppo"),
+      fn: norm(g(r, "farmaco")), pn: norm(g(r, "principio")),
+    });
+  }
+  if (rows.length < 100) throw new Error("File sospetto: solo " + rows.length + " righe");
+
+  const byGroup = new Map(), words = new Set();
+  for (const r of rows) {
+    if (!byGroup.has(r.gruppo)) byGroup.set(r.gruppo, []);
+    byGroup.get(r.gruppo).push(r);
+    for (const w of (r.fn + " " + r.pn).match(/[a-z0-9]{4,}/g) || []) words.add(w);
+  }
+  for (const list of byGroup.values())
+    list.sort((a, b) => (a.pub ?? 1e9) - (b.pub ?? 1e9) || a.farmaco.localeCompare(b.farmaco));
+
+  return { rows, byGroup, vocab: [...words], priceLabel: all[h][ix.pub].trim() };
+}
+
+// ---------------------------------------------------------------- ricerca
+function lev(a, b) {
+  const m = a.length, n = b.length;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++)
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+
+function searchExact(q) {
+  const tokens = q.split(" ").filter(Boolean);
+  if (!tokens.length) return [];
+  const run = key => DB.rows.filter(r => tokens.every(t => r[key].includes(t)));
+  let hits = run("fn"), brand = true;
+  if (!hits.length) { hits = run("pn"); brand = false; }
+
+  const seen = new Set(), out = [];
+  hits.sort((a, b) => {
+    const k = brand ? "fn" : "pn";
+    return (b[k].startsWith(tokens[0]) - a[k].startsWith(tokens[0])) ||
+      (brand ? a.farmaco.localeCompare(b.farmaco) : a.principio.localeCompare(b.principio));
+  });
+  for (const r of hits) {
+    const key = brand ? r.farmaco + "|" + r.gruppo : r.gruppo;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ row: r, brand });
+  }
+  return out;
+}
+
+function search(query) {
+  const q = norm(query);
+  let res = searchExact(q);
+  if (res.length) return { res, corrected: null };
+  // correzione refusi, parola per parola
+  const fixed = q.split(" ").filter(Boolean).map(t => {
+    if (DB.vocab.some(w => w.includes(t))) return t;
+    let best = t, bd = Infinity;
+    for (const w of DB.vocab) {
+      if (Math.abs(w.length - t.length) > 2) continue;
+      const d = lev(t, w);
+      if (d < bd) { bd = d; best = w; }
+    }
+    return bd <= Math.max(1, Math.floor(t.length / 4)) ? best : t;
+  }).join(" ");
+  if (fixed !== q) { res = searchExact(fixed); if (res.length) return { res, corrected: fixed }; }
+  return { res: [], corrected: null };
+}
+
+// ---------------------------------------------------------------- UI
+const $q = document.getElementById("q"), $view = document.getElementById("view"),
+      $status = document.getElementById("status"), $foot = document.getElementById("foot");
+let lastQuery = "";
+
+function renderList(query) {
+  lastQuery = query;
+  $status.textContent = "";
+  if (norm(query).length < 2) { $view.innerHTML = ""; $status.textContent = "Scrivi almeno 2 lettere."; return; }
+  const { res, corrected } = search(query);
+  if (!res.length) { $view.innerHTML = ""; $status.textContent = "Nessun risultato. Prova con il principio attivo o con meno lettere."; return; }
+  if (corrected) $status.textContent = "Nessun risultato esatto, mostro i risultati per «" + corrected + "».";
+  else if (res.length > MAX_RESULTS) $status.textContent = "Primi " + MAX_RESULTS + " di " + res.length + " risultati: affina la ricerca.";
+
+  $view.innerHTML = res.slice(0, MAX_RESULTS).map((x, i) => {
+    const r = x.row;
+    return `<button class="item" data-i="${i}">
+      <span><span class="name">${esc(x.brand ? r.farmaco : r.principio)}</span><br>
+      <span class="conf">${esc(r.confRif)}${x.brand ? "" : ""}</span></span>
+      ${x.brand ? `<span class="price">${eur(r.pub)}</span>` : ""}</button>`;
+  }).join("");
+  $view.querySelectorAll(".item").forEach(b =>
+    b.addEventListener("click", () => {
+      const x = res[+b.dataset.i];
+      renderCard(x.row.gruppo, x.brand ? x.row.aic : null);
+    }));
+}
+
+function renderCard(gruppo, aic) {
+  const list = DB.byGroup.get(gruppo) || [];
+  if (!list.length) return;
+  const head = list[0];
+  const sel = aic ? list.find(r => r.aic === aic) : null;
+  const prices = list.map(r => r.pub).filter(p => p != null);
+  const cheapest = prices.length ? Math.min(...prices) : null;
+
+  let saving = "";
+  if (sel && cheapest != null && sel.pub != null) {
+    const d = sel.pub - cheapest;
+    saving = d > 0.005
+      ? `💡 <b>${esc(sel.farmaco)}</b> costa ${eur(sel.pub)}. Esiste un equivalente a ${eur(cheapest)}: risparmio <b>${eur(d)}</b> (${Math.round(d / sel.pub * 100)}%).`
+      : `✅ <b>${esc(sel.farmaco)}</b> è già tra i più economici del gruppo.`;
+  }
+
+  const rows = list.map(r => {
+    const isSel = sel && r.aic === sel.aic;
+    const isCheap = r.pub != null && r.pub === cheapest;
+    const mark = isSel ? "👉" : isCheap ? "✅" : "▫️";
+    return `<div class="row${isSel ? " sel" : ""}">
+      <div><div class="n">${mark} ${esc(r.farmaco)}</div>
+        <div class="d">${esc(r.ditta)} · AIC ${esc(r.aic)}</div>
+        ${r.nota ? `<div class="d">Nota: ${esc(r.nota)}</div>` : ""}</div>
+      <div class="p">${eur(r.pub)}${r.diff > 0.005 ? `<div class="x">+${eur(r.diff)} sul rif.</div>` : ""}</div>
+    </div>`;
+  }).join("");
+
+  $status.textContent = "";
+  $view.innerHTML = `<button class="back" id="back">← Torna ai risultati</button>
+    <div class="card">
+      <h2>${esc(head.principio)}</h2>
+      <div class="conf">${esc(head.confRif)}</div>
+      <div>Prezzo di riferimento SSN: <b>${eur(head.ssn)}</b></div>
+      ${saving ? `<div class="saving">${saving}</div>` : ""}
+      ${rows}
+    </div>`;
+  document.getElementById("back").addEventListener("click", () => { renderList(lastQuery); window.scrollTo(0, 0); });
+  window.scrollTo(0, 0);
+}
+
+let t;
+function init() {
+  $q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => renderList($q.value), 120); });
+  load();
+}
+
+async function load() {
+  try {
+    const res = await fetch(CSV_URL);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const buf = await res.arrayBuffer();
+    let text;
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(buf); }
+    catch { text = new TextDecoder("windows-1252").decode(buf); }
+    DB = buildDB(text);
+    $q.disabled = false; $q.focus();
+    $status.textContent = DB.rows.length.toLocaleString("it-IT") + " prodotti caricati. Inizia a scrivere.";
+    $foot.innerHTML = `Fonte: <a href="${PAGE_URL}" target="_blank" rel="noopener">Liste di trasparenza AIFA</a>. ${esc(DB.priceLabel)}.`;
+  } catch (e) {
+    $status.innerHTML = `<span class="err">Impossibile caricare l’elenco AIFA (${esc(e.message)}).</span><br>
+      Può essere un problema di rete o un blocco del sito AIFA. Riprova più tardi o consulta
+      <a href="${PAGE_URL}" target="_blank" rel="noopener">la pagina ufficiale</a>.`;
+  }
+}
+
+if (typeof window !== "undefined") init();
+</script>
+</body>
+</html>
