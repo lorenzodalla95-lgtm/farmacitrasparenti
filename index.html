@@ -8,14 +8,14 @@
   :root {
     --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #667085;
     --border: #e2e5ea; --accent: #0b6e4f; --accent-bg: #e3f4ec;
-    --warn-bg: #fff4e0; --warn: #8a5a00; --danger: #b42318;
+    --warn-bg: #fff4e0; --warn: #8a5a00; --danger: #b42318; --danger-bg: #fdecea;
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #14171a; --card: #1e2227; --text: #e8eaed; --muted: #9aa3ae;
       --border: #333a42; --accent: #4cc38a; --accent-bg: #173326;
-      --warn-bg: #3a2d10; --warn: #f0c36a; --danger: #ff8a80;
+      --warn-bg: #3a2d10; --warn: #f0c36a; --danger: #ff8a80; --danger-bg: #3b1a18;
       color-scheme: dark;
     }
   }
@@ -68,6 +68,43 @@
     background: none; border: none; color: var(--accent); font: inherit;
     padding: 8px 0; cursor: pointer;
   }
+  .verdict { border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
+  .verdict.yes { background: var(--accent-bg); color: var(--accent); }
+  .verdict.no { background: var(--warn-bg); color: var(--warn); }
+  .verdict .big { font-weight: 700; font-size: 1.1rem; }
+  .verdict .save { font-size: 1.6rem; font-weight: 800; margin-top: 2px; }
+  .line { padding: 8px 0; border-top: 1px solid var(--border); }
+  .line .d { color: var(--muted); font-size: .85rem; }
+  details { margin-top: 10px; }
+  summary { cursor: pointer; color: var(--accent); padding: 8px 0; }
+  .alert { border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+  .alert .big { font-weight: 700; font-size: 1.05rem; }
+  .alert .save { font-size: 1.6rem; font-weight: 800; margin: 2px 0; }
+  .alert.red { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger); }
+  .alert.green { background: var(--accent-bg); color: var(--accent); }
+  .alert.grey { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+  h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em;
+       color: var(--muted); margin: 18px 0 6px; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  th, td { padding: 9px 12px; text-align: left; vertical-align: top;
+           border-bottom: 1px solid var(--border); }
+  tr:last-child > th, tr:last-child > td { border-bottom: none; }
+  table.alt { min-width: 600px; }
+  table.alt thead th { font-size: .72rem; text-transform: uppercase; color: var(--muted);
+                       background: var(--bg); }
+  table.kv th { width: 42%; font-weight: 500; color: var(--muted); background: var(--bg); }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  tr.cheap td { background: var(--accent-bg); }
+  td .sub2 { color: var(--muted); font-size: .8rem; }
+  .neg { color: var(--accent); font-weight: 700; }
+  .pos { color: var(--danger); font-weight: 700; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .stat { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
+  .stat .l { color: var(--muted); font-size: .72rem; text-transform: uppercase; }
+  .stat .v { font-weight: 700; font-size: 1.05rem; }
+  details.more { margin-top: 16px; }
+  details.more summary { cursor: pointer; color: var(--accent); padding: 6px 0; }
   .note { background: var(--warn-bg); color: var(--warn); padding: 10px 12px;
     border-radius: 10px; font-size: .85rem; margin-top: 12px; }
   .msg { color: var(--muted); padding: 12px 0; }
@@ -148,7 +185,7 @@ function buildDB(text) {
   const col = (...ps) => { for (const p of ps) { const i = header.findIndex(x => x.startsWith(p)); if (i >= 0) return i; } return -1; };
   const ix = {
     principio: col("principio attivo"), confRif: col("confezione di riferimento"),
-    aic: col("aic"), farmaco: col("farmaco"), confezione: header.indexOf("confezione"),
+    atc: col("atc"), aic: col("aic"), farmaco: col("farmaco"), confezione: header.indexOf("confezione"),
     ditta: col("ditta"), ssn: col("prezzo riferimento"), pub: col("prezzo pubblico"),
     diff: col("differenza"), nota: col("nota"), gruppo: col("codice gruppo"),
   };
@@ -160,7 +197,7 @@ function buildDB(text) {
   for (const r of all.slice(h + 1)) {
     if (!g(r, "farmaco")) continue;
     rows.push({
-      aic: g(r, "aic").replace(/\.0$/, ""), principio: g(r, "principio"), confRif: g(r, "confRif"),
+      aic: g(r, "aic").replace(/\.0$/, ""), atc: g(r, "atc"), principio: g(r, "principio"), confRif: g(r, "confRif"),
       farmaco: g(r, "farmaco"), confezione: g(r, "confezione"), ditta: g(r, "ditta"),
       ssn: price(g(r, "ssn")), pub: price(g(r, "pub")), diff: price(g(r, "diff")),
       nota: g(r, "nota"), gruppo: g(r, "gruppo"),
@@ -253,7 +290,7 @@ function renderList(query) {
     const r = x.row;
     return `<button class="item" data-i="${i}">
       <span><span class="name">${esc(x.brand ? r.farmaco : r.principio)}</span><br>
-      <span class="conf">${esc(r.confRif)}${x.brand ? "" : ""}</span></span>
+      <span class="conf">${esc(r.confRif)}${x.brand ? " · " + esc(r.ditta) : ""}</span></span>
       ${x.brand ? `<span class="price">${eur(r.pub)}</span>` : ""}</button>`;
   }).join("");
   $view.querySelectorAll(".item").forEach(b =>
@@ -263,42 +300,107 @@ function renderList(query) {
     }));
 }
 
+function pct(d, base) {
+  const p = d / base * 100;
+  return p.toFixed(p < 10 ? 1 : 0).replace(".", ",") + "%";
+}
+
 function renderCard(gruppo, aic) {
   const list = DB.byGroup.get(gruppo) || [];
   if (!list.length) return;
   const head = list[0];
   const sel = aic ? list.find(r => r.aic === aic) : null;
-  const prices = list.map(r => r.pub).filter(p => p != null);
-  const cheapest = prices.length ? Math.min(...prices) : null;
+  const others = list.filter(r => !sel || r.aic !== sel.aic);   // il farmaco cercato non si ripete
+  const priced = list.filter(r => r.pub != null);
+  const min = priced.length ? Math.min(...priced.map(r => r.pub)) : null;
+  const max = priced.length ? Math.max(...priced.map(r => r.pub)) : null;
 
-  let saving = "";
-  if (sel && cheapest != null && sel.pub != null) {
-    const d = sel.pub - cheapest;
-    saving = d > 0.005
-      ? `💡 <b>${esc(sel.farmaco)}</b> costa ${eur(sel.pub)}. Esiste un equivalente a ${eur(cheapest)}: risparmio <b>${eur(d)}</b> (${Math.round(d / sel.pub * 100)}%).`
-      : `✅ <b>${esc(sel.farmaco)}</b> è già tra i più economici del gruppo.`;
+  // ---------------- avvisi
+  let alerts = "";
+  if (sel) {
+    if (sel.pub == null || min == null) {
+      alerts += `<div class="alert grey">Prezzo non disponibile per questo prodotto.</div>`;
+    } else {
+      const d = sel.pub - min;
+      if (d > 0.005) {
+        alerts += `<div class="alert red">
+            <div class="big">⚠️ Esiste un equivalente più economico</div>
+          </div>`;
+      } else if (others.length) {
+        alerts += `<div class="alert green"><div class="big">✅ È già tra i più economici del gruppo</div></div>`;
+      } else {
+        alerts += `<div class="alert grey">Nessun equivalente in lista per questo prodotto.</div>`;
+      }
+      if (sel.diff > 0.005) {
+        alerts += `<div class="alert red">Il prezzo supera di <b>${eur(sel.diff)}</b> il prezzo di riferimento SSN (${eur(sel.ssn)}).</div>`;
+      }
+    }
+  } else if (min != null) {
+    alerts += max - min > 0.005
+      ? `<div class="alert green"><div class="big">Prezzi da ${eur(min)} a ${eur(max)}</div>
+           <div>Scegliendo il più economico si risparmia fino a ${eur(max - min)} (${pct(max - min, max)}).</div></div>`
+      : `<div class="alert grey">Tutti i prodotti costano ${eur(min)}: nessun risparmio possibile.</div>`;
   }
 
-  const rows = list.map(r => {
-    const isSel = sel && r.aic === sel.aic;
-    const isCheap = r.pub != null && r.pub === cheapest;
-    const mark = isSel ? "👉" : isCheap ? "✅" : "▫️";
-    return `<div class="row${isSel ? " sel" : ""}">
-      <div><div class="n">${mark} ${esc(r.farmaco)}</div>
-        <div class="d">${esc(r.ditta)} · AIC ${esc(r.aic)}</div>
-        ${r.nota ? `<div class="d">Nota: ${esc(r.nota)}</div>` : ""}</div>
-      <div class="p">${eur(r.pub)}${r.diff > 0.005 ? `<div class="x">+${eur(r.diff)} sul rif.</div>` : ""}</div>
-    </div>`;
-  }).join("");
+  // ---------------- scheda compatta del farmaco selezionato
+  const kv = (k, v, cls) => v ? `<tr><th>${k}</th><td${cls ? ` class="${cls}"` : ""}>${v}</td></tr>` : "";
+  const compact = sel ? `
+    <div class="conf">${esc(sel.ditta)}</div>
+    <div class="conf">${esc(sel.confezione)}</div>
+    ${sel.nota ? `<div class="conf">Nota: ${esc(sel.nota)}</div>` : ""}
+    <div class="stats">
+      <div class="stat"><div class="l">Prezzo pubblico</div><div class="v">${eur(sel.pub)}</div></div>
+      <div class="stat"><div class="l">Rif. SSN</div><div class="v">${eur(sel.ssn)}</div></div>
+      <div class="stat"><div class="l">Differenza</div><div class="v${sel.diff > 0.005 ? " pos" : ""}">${eur(sel.diff)}</div></div>
+    </div>` : "";
+  const more = sel ? `
+    <details class="more"><summary>Altri dati del farmaco</summary>
+      <div class="tablewrap"><table class="kv">
+        ${kv("Principio attivo", esc(sel.principio))}
+        ${kv("Confezione di riferimento", esc(sel.confRif))}
+        ${kv("ATC", esc(sel.atc))}
+        ${kv("AIC", esc(sel.aic))}
+        ${kv("Codice gruppo equivalenza", esc(sel.gruppo))}
+        ${kv(esc(DB.priceLabel || "Prezzo pubblico"), eur(sel.pub))}
+      </table></div>
+    </details>` : "";
+
+  // ---------------- tabella delle alternative
+  let table = "";
+  if (others.length) {
+    const rows = others.map(r => {
+      let delta = "";
+      if (sel) {
+        if (sel.pub != null && r.pub != null) {
+          const d = r.pub - sel.pub;
+          delta = Math.abs(d) < 0.005 ? "stesso prezzo"
+            : d < 0 ? `<span class="neg">−${eur(-d)} (−${pct(-d, sel.pub)})</span>`
+                    : `<span class="pos">+${eur(d)} (+${pct(d, sel.pub)})</span>`;
+        } else delta = "n.d.";
+      }
+      return `<tr>
+        <td><b>${esc(r.farmaco)}</b>
+            <div class="sub2">${esc(r.ditta)}</div>
+            <div class="sub2">${esc(r.confezione)}</div></td>
+        <td>${esc(r.aic)}</td>
+        <td class="num"><b>${eur(r.pub)}</b></td>
+        <td class="num${r.diff > 0.005 ? " pos" : ""}">${eur(r.diff)}</td>
+        ${sel ? `<td class="num">${delta}</td>` : ""}
+      </tr>`;
+    }).join("");
+    table = `<h3>${sel ? "Alternative equivalenti" : "Prodotti del gruppo"} (${others.length})</h3>
+      <div class="tablewrap"><table class="alt">
+        <thead><tr><th>Farmaco</th><th>AIC</th><th class="num">Prezzo</th>
+          <th class="num">Diff. SSN</th>${sel ? `<th class="num">Rispetto al tuo</th>` : ""}</tr></thead>
+        <tbody>${rows}</tbody></table></div>`;
+  }
 
   $status.textContent = "";
   $view.innerHTML = `<button class="back" id="back">← Torna ai risultati</button>
     <div class="card">
-      <h2>${esc(head.principio)}</h2>
-      <div class="conf">${esc(head.confRif)}</div>
-      <div>Prezzo di riferimento SSN: <b>${eur(head.ssn)}</b></div>
-      ${saving ? `<div class="saving">${saving}</div>` : ""}
-      ${rows}
+      <h2>${esc(sel ? sel.farmaco : head.principio)}</h2>
+      ${sel ? compact : `<div class="conf">${esc(head.confRif)}</div>`}
+      ${alerts}${table}${more}
     </div>`;
   document.getElementById("back").addEventListener("click", () => { renderList(lastQuery); window.scrollTo(0, 0); });
   window.scrollTo(0, 0);
